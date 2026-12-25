@@ -22,10 +22,19 @@ table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-top:1px soli
 #ava{width:80px;height:80px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:44px;overflow:hidden}
 #ava img{width:100%;height:100%;object-fit:cover}
 [hidden]{display:none!important}
+nav{display:flex;gap:8px}nav button{flex:1}
+nav [aria-selected=true]{background:var(--acc);border-color:var(--acc);color:var(--card)}
+#tabWeather{margin-top:12px}
+#photo{min-height:320px;border-radius:14px;margin:0 -4px;padding:20px;display:flex;flex-direction:column;justify-content:flex-end;color:#fff;background:#28506b center/cover}
+#photo h2{margin:0}#weather{padding:8px}
+#credit{color:var(--mute);font-size:13px}
+#full{padding:8px 12px;overflow-x:auto}
 </style>
 </head>
 <body>
 <h1>Роза ветров</h1>
+<nav><button id="bWeather" aria-selected="true">Погода</button><button id="bProfile" aria-selected="false">Профиль</button></nav>
+<div id="tabWeather">
 <form id="search" class="row">
   <input id="city" placeholder="Город, например Токио" required style="flex:1">
   <button class="main">Показать погоду</button>
@@ -33,16 +42,16 @@ table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-top:1px soli
 <div id="found" class="row"></div>
 
 <section id="weather" hidden>
-  <h2 id="place"></h2>
-  <div class="now">
-    <div><div class="temp" id="temp"></div><div id="desc"></div></div>
-    <div class="compass">С<div id="arrow">↑</div></div>
-    <div id="details"></div>
+  <div id="photo"><h2 id="place"></h2><div class="temp" id="temp"></div><div id="desc"></div></div>
+  <a id="credit" target="_blank" rel="noopener" hidden>Фото: Wikimedia Commons, автор и лицензия</a>
+  <div class="row" style="margin-top:8px"><button id="more" class="main">Подробнее</button><button id="visited">Я здесь бывал</button></div>
+  <div id="full" hidden>
+    <div class="now"><div class="compass">С<div id="arrow">↑</div></div><div id="details"></div></div>
+    <table id="days"></table>
   </div>
-  <table id="days"></table>
-  <button id="visited">Я здесь бывал</button>
 </section>
-
+</div>
+<div id="tabProfile" hidden>
 <section id="login">
   <h2>Вход в профиль</h2>
   <form id="sendForm"><input id="email" type="email" placeholder="Ваша почта" required><button>Получить код</button></form>
@@ -58,18 +67,16 @@ table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-top:1px soli
   <label>Где я бывал (по одному месту в строке)<textarea id="places" rows="4"></textarea></label>
   <div class="row"><button id="save" class="main">Сохранить профиль</button><button id="logout">Выйти</button></div>
 </section>
+</div>
 <p id="msg" role="status"></p>
 <p><small>Данные о погоде: <a href="https://open-meteo.com/">Open-Meteo</a></small></p>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
 <script>
-// Вставьте свои значения из Supabase (см. README)
-const SUPABASE_URL = 'https://pjsitiitowsueqmizbcm.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_HJde3k2KKiDYVbLPgGmCGQ_gtAIMpiJ';
-
 const $ = id => document.getElementById(id);
 const say = t => $('msg').textContent = t;
-const db = SUPABASE_URL ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+const db = SUPABASE_KEY.startsWith('sb_') || SUPABASE_KEY.startsWith('eyJ') ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 let user = null, avatar = 'emoji:🌍', current = '';
 
 const sky = c => c === 0 ? 'Ясно' : c <= 3 ? 'Облачно' : c <= 48 ? 'Туман' : c <= 67 ? 'Дождь' : c <= 77 ? 'Снег' : c <= 82 ? 'Ливень' : c <= 86 ? 'Снегопад' : 'Гроза';
@@ -90,11 +97,43 @@ $('search').onsubmit = async e => {
     (d.results || []).forEach(p => {
       const b = document.createElement('button');
       b.textContent = [p.name, p.admin1, p.country].filter(Boolean).join(', ');
-      b.onclick = () => show(p.latitude, p.longitude, b.textContent);
+      b.onclick = () => { show(p.latitude, p.longitude, b.textContent); photo(p); };
       $('found').append(b);
     });
   } catch (err) { say(err.message); }
 };
+
+function tab(name) {
+  for (const t of ['Weather', 'Profile']) {
+    $('tab' + t).hidden = t !== name;
+    $('b' + t).setAttribute('aria-selected', t === name);
+  }
+  say('');
+}
+$('bWeather').onclick = () => tab('Weather');
+$('bProfile').onclick = () => tab('Profile');
+$('more').onclick = () => {
+  $('full').hidden = !$('full').hidden;
+  $('more').textContent = $('full').hidden ? 'Подробнее' : 'Свернуть';
+};
+
+let wanted = 0;
+async function photo(p) {
+  const mine = ++wanted;
+  $('photo').style.backgroundImage = '';
+  $('credit').hidden = true;
+  try {
+    const en = await getJSON('https://geocoding-api.open-meteo.com/v1/get?language=en&id=' + p.id);
+    const q = encodeURIComponent(`${en.name} skyline filetype:bitmap`);
+    const d = await getJSON(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=10&gsrsearch=${q}&prop=imageinfo&iiprop=url|size&iiurlwidth=1600`);
+    const img = Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index)
+      .map(x => x.imageinfo[0]).find(i => i.width > i.height);
+    if (!img || mine !== wanted) return;
+    $('photo').style.backgroundImage = `linear-gradient(transparent 30%, rgba(0,0,0,.75)), url("${img.thumburl}")`;
+    $('credit').href = img.descriptionurl;
+    $('credit').hidden = false;
+  } catch {}
+}
 
 async function show(lat, lon, title) {
   try {
@@ -164,7 +203,7 @@ async function save() {
 $('save').onclick = save;
 $('logout').onclick = () => db.auth.signOut();
 $('visited').onclick = () => {
-  if (!user) return say('Войдите в профиль, чтобы отмечать места.');
+  if (!user) { tab('Profile'); return say('Войдите в профиль, чтобы отмечать места.'); }
   const list = $('places').value.split('\n').filter(Boolean);
   if (!list.includes(current)) list.push(current);
   $('places').value = list.join('\n');
