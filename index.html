@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Роза ветров: погода по всему миру</title>
+<style>
+:root{--bg:#e8eff3;--card:#fff;--ink:#10273a;--mute:#566b7b;--line:#c9d7df;--acc:#0b6e8f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1c28;--card:#16293a;--ink:#e6f0f6;--mute:#98adbd;--line:#2b4357;--acc:#4cb8d8;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:760px;padding:20px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+section{background:var(--card);border-radius:14px;padding:20px;margin-top:16px}
+input,textarea,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+input,textarea{width:100%;margin:4px 0}
+button{cursor:pointer}button.main{background:var(--acc);border-color:var(--acc);color:var(--card)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.now{display:flex;gap:24px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.temp{font-size:64px;line-height:1.1}
+.compass{width:130px;height:130px;border:2px solid var(--line);border-radius:50%;position:relative;text-align:center;font-size:12px;color:var(--mute)}
+#arrow{position:absolute;inset:18px;font-size:64px;line-height:90px;color:var(--acc)}
+table{width:100%;border-collapse:collapse}td{padding:6px 4px;border-top:1px solid var(--line)}
+#ava{width:80px;height:80px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:44px;overflow:hidden}
+#ava img{width:100%;height:100%;object-fit:cover}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Роза ветров</h1>
+<form id="search" class="row">
+  <input id="city" placeholder="Город, например Токио" required style="flex:1">
+  <button class="main">Показать погоду</button>
+</form>
+<div id="found" class="row"></div>
+
+<section id="weather" hidden>
+  <h2 id="place"></h2>
+  <div class="now">
+    <div><div class="temp" id="temp"></div><div id="desc"></div></div>
+    <div class="compass">С<div id="arrow">↑</div></div>
+    <div id="details"></div>
+  </div>
+  <table id="days"></table>
+  <button id="visited">Я здесь бывал</button>
+</section>
+
+<section id="login">
+  <h2>Вход в профиль</h2>
+  <form id="sendForm"><input id="email" type="email" placeholder="Ваша почта" required><button>Получить код</button></form>
+  <form id="codeForm" hidden><input id="code" inputmode="numeric" placeholder="Код из письма" required><button class="main">Войти</button></form>
+</section>
+
+<section id="profile" hidden>
+  <h2>Мой профиль</h2>
+  <div class="row"><div id="ava"></div><div id="presets" class="row"></div></div>
+  <label>Своя картинка (до 2 МБ)<input id="file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+  <label>Имя<input id="name" maxlength="50"></label>
+  <label>О себе<textarea id="about" maxlength="500" rows="3"></textarea></label>
+  <label>Где я бывал (по одному месту в строке)<textarea id="places" rows="4"></textarea></label>
+  <div class="row"><button id="save" class="main">Сохранить профиль</button><button id="logout">Выйти</button></div>
+</section>
+<p id="msg" role="status"></p>
+<p><small>Данные о погоде: <a href="https://open-meteo.com/">Open-Meteo</a></small></p>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Вставьте свои значения из Supabase (см. README)
+const SUPABASE_URL = '';
+const SUPABASE_KEY = '';
+
+const $ = id => document.getElementById(id);
+const say = t => $('msg').textContent = t;
+const db = SUPABASE_URL ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+let user = null, avatar = 'emoji:🌍', current = '';
+
+const sky = c => c === 0 ? 'Ясно' : c <= 3 ? 'Облачно' : c <= 48 ? 'Туман' : c <= 67 ? 'Дождь' : c <= 77 ? 'Снег' : c <= 82 ? 'Ливень' : c <= 86 ? 'Снегопад' : 'Гроза';
+const dirs = ['С','СВ','В','ЮВ','Ю','ЮЗ','З','СЗ'];
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('Сервис погоды не отвечает');
+  return r.json();
+}
+
+$('search').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const d = await getJSON('https://geocoding-api.open-meteo.com/v1/search?count=5&language=ru&name=' + encodeURIComponent($('city').value));
+    $('found').replaceChildren();
+    say(d.results ? '' : 'Такое место не найдено. Проверьте название.');
+    (d.results || []).forEach(p => {
+      const b = document.createElement('button');
+      b.textContent = [p.name, p.admin1, p.country].filter(Boolean).join(', ');
+      b.onclick = () => show(p.latitude, p.longitude, b.textContent);
+      $('found').append(b);
+    });
+  } catch (err) { say(err.message); }
+};
+
+async function show(lat, lon, title) {
+  try {
+    const d = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,precipitation,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max,precipitation_sum&wind_speed_unit=ms&timezone=auto`);
+    const c = d.current;
+    current = title;
+    $('place').textContent = title;
+    $('temp').textContent = Math.round(c.temperature_2m) + '°';
+    $('desc').textContent = `${sky(c.weather_code)}, ощущается как ${Math.round(c.apparent_temperature)}°`;
+    $('arrow').style.transform = `rotate(${c.wind_direction_10m + 180}deg)`;
+    $('details').innerText = `Ветер ${c.wind_speed_10m} м/с (${dirs[Math.round(c.wind_direction_10m / 45) % 8]})\nПорывы ${c.wind_gusts_10m} м/с\nВлажность ${c.relative_humidity_2m}%\nДавление ${Math.round(c.surface_pressure * 0.750062)} мм рт. ст.\nОсадки ${c.precipitation} мм`;
+    const t = d.daily;
+    $('days').replaceChildren();
+    t.time.forEach((day, i) => {
+      const row = $('days').insertRow();
+      [new Date(day + 'T12:00').toLocaleDateString('ru', {weekday:'short', day:'numeric', month:'short'}),
+       sky(t.weather_code[i]),
+       `${Math.round(t.temperature_2m_min[i])}…${Math.round(t.temperature_2m_max[i])}°`,
+       `${t.wind_speed_10m_max[i]} м/с`,
+       `${t.precipitation_sum[i]} мм`].forEach(v => row.insertCell().textContent = v);
+    });
+    $('weather').hidden = false;
+  } catch (err) { say(err.message); }
+}
+
+function drawAvatar() {
+  if (avatar.startsWith('emoji:')) $('ava').textContent = avatar.slice(6);
+  else { const i = new Image(); i.src = avatar; i.alt = 'Аватар'; $('ava').replaceChildren(i); }
+}
+['🌍','🦊','🐼','🐧','🏔️','⛵'].forEach(x => {
+  const b = document.createElement('button');
+  b.textContent = x;
+  b.onclick = () => { avatar = 'emoji:' + x; drawAvatar(); };
+  $('presets').append(b);
+});
+
+const ready = () => db || (say('Профили заработают после настройки Supabase (см. README).'), false);
+
+$('sendForm').onsubmit = async e => {
+  e.preventDefault();
+  if (!ready()) return;
+  const { error } = await db.auth.signInWithOtp({ email: $('email').value });
+  say(error ? 'Не удалось отправить код: ' + error.message : 'Код отправлен. Проверьте почту.');
+  if (!error) $('codeForm').hidden = false;
+};
+$('codeForm').onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await db.auth.verifyOtp({ email: $('email').value, token: $('code').value.trim(), type: 'email' });
+  say(error ? 'Код неверный или устарел. Запросите новый.' : '');
+};
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  if (f.size > 2 * 1024 * 1024) return say('Файл больше 2 МБ.');
+  const path = user.id + '/avatar';
+  const { error } = await db.storage.from('avatars').upload(path, f, { upsert: true });
+  if (error) return say('Не удалось загрузить: ' + error.message);
+  avatar = db.storage.from('avatars').getPublicUrl(path).data.publicUrl + '?t=' + Date.now();
+  drawAvatar();
+  say('Картинка загружена. Сохраните профиль.');
+};
+async function save() {
+  const places = $('places').value.split('\n').map(s => s.trim()).filter(Boolean);
+  const { error } = await db.from('profiles').upsert({ id: user.id, name: $('name').value, about: $('about').value, avatar, places });
+  say(error ? 'Не удалось сохранить: ' + error.message : 'Профиль сохранён.');
+}
+$('save').onclick = save;
+$('logout').onclick = () => db.auth.signOut();
+$('visited').onclick = () => {
+  if (!user) return say('Войдите в профиль, чтобы отмечать места.');
+  const list = $('places').value.split('\n').filter(Boolean);
+  if (!list.includes(current)) list.push(current);
+  $('places').value = list.join('\n');
+  save();
+};
+
+async function load() {
+  const { data, error } = await db.from('profiles').select().eq('id', user.id).maybeSingle();
+  if (error) { $('save').disabled = true; return say('Профиль не загрузился: ' + error.message); }
+  $('save').disabled = false;
+  $('name').value = data?.name || '';
+  $('about').value = data?.about || '';
+  $('places').value = (data?.places || []).join('\n');
+  avatar = data?.avatar || 'emoji:🌍';
+  drawAvatar();
+}
+db?.auth.onAuthStateChange((event, session) => {
+  const next = session?.user || null;
+  const changed = next?.id !== user?.id;
+  user = next;
+  $('login').hidden = !!user;
+  $('profile').hidden = !user;
+  if (user && changed) setTimeout(load);
+});
+</script>
+</body>
+</html>
