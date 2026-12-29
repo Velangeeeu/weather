@@ -70,10 +70,9 @@ $('city').oninput = () => {
 };
 $('search').onsubmit = e => { e.preventDefault(); ++typed; clearTimeout(timer); $('found').replaceChildren(); say(''); byName($('city').value.trim()); };
 document.addEventListener('click', e => { if (!$('search').contains(e.target)) $('found').replaceChildren(); });
-$('random').onclick = () => byName(NAMES[Math.floor(Math.random() * NAMES.length)]);
 function tab(name) {
   const run = () => {
-  for (const t of ['Weather', 'Profile']) {
+  for (const t of ['Weather', 'Friends', 'Profile']) {
     $('tab' + t).hidden = t !== name;
     $('b' + t).setAttribute('aria-selected', t === name);
   }
@@ -305,8 +304,8 @@ $('file').onchange = async e => {
 };
 async function save() {
   const places = $('places').value.split('\n').map(s => s.trim()).filter(Boolean);
-  const { error } = await db.from('profiles').upsert({ id: user.id, name: $('name').value, about: $('about').value, avatar, places });
-  say(error ? 'Не удалось сохранить: ' + error.message : 'Сохранено в вашем профиле ✓');
+  const { error } = await db.from('profiles').upsert({ id: user.id, username: $('username').value.trim().replace(/^@/, '').toLowerCase() || null, name: $('name').value, about: $('about').value, avatar, places });
+  say(error ? error.code === '23505' ? 'Этот юзернейм уже занят.' : error.code === '23514' ? 'Проверьте поля: юзернейм — 5–32 знака, латиница, цифры и _, начинается с буквы.' : 'Не удалось сохранить: ' + error.message : 'Сохранено в вашем профиле ✓');
 }
 $('save').onclick = save;
 $('logout').onclick = () => db.auth.signOut();
@@ -320,6 +319,7 @@ async function load() {
   if (error) { $('save').disabled = true; return say('Профиль не загрузился: ' + error.message); }
   $('save').disabled = false;
   $('name').value = data?.name || '';
+  $('username').value = data?.username || '';
   $('about').value = data?.about || '';
   $('places').value = (data?.places || []).join('\n');
   const saved = data?.avatar || '';

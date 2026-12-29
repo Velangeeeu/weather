@@ -66,18 +66,24 @@ section{background:var(--card);border:1px solid var(--line);padding:22px;backdro
 #profile h3{text-align:left}#profile>.row:last-child{margin-top:20px}
 #msg{position:fixed;left:50%;bottom:20px;translate:-50% 0;z-index:9;background:#fff;color:#14203f;padding:12px 20px;border-radius:14px;font-weight:600;width:max-content;max-width:90vw;margin:0}
 #msg:empty{display:none}
+.person{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}.person span{flex:1}
+.pic{width:44px;height:44px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-size:26px;overflow:hidden}.pic img{width:100%;height:100%;object-fit:cover}
+#log{display:flex;flex-direction:column;gap:6px;max-height:360px;overflow:auto;padding:12px 0}
+#log>*{max-width:80%;align-self:flex-start;background:var(--card);border:0;border-radius:16px;padding:8px 14px;overflow-wrap:anywhere;text-align:left}
+#log>.mine{align-self:flex-end;background:var(--acc);color:#1b1400}
+#text{flex:1;width:auto}
 </style>
 </head>
 <body>
 <canvas id="wind"></canvas>
 <div class="wrap">
-<nav><button id="bWeather" aria-selected="true">Погода</button><button id="bProfile" aria-selected="false">Профиль</button></nav>
+<nav><button id="bWeather" aria-selected="true">Погода</button><button id="bFriends" aria-selected="false">Друзья</button><button id="bProfile" aria-selected="false">Профиль</button></nav>
 <div id="tabWeather">
 <header id="hero"><div id="slides"></div>
   <h1>Роза ветров</h1><div>Погода и ветер в любой точке мира</div>
   <form id="search" class="row" autocomplete="off">
     <input id="city" placeholder="Введите название города" required>
-    <button class="main">Показать</button><button type="button" id="random">🎲 Удивите меня</button>
+    <button class="main">Показать</button>
     <div id="found"></div>
   </form>
 </header>
@@ -104,6 +110,7 @@ section{background:var(--card);border:1px solid var(--line);padding:22px;backdro
   <div id="presets" class="row center"></div>
   <label id="upload">📷 Загрузить своё фото (JPG или PNG, до 5 МБ)<input id="file" type="file" accept="image/png,image/jpeg"></label>
   <label>Имя<input id="name" maxlength="50" placeholder="Как вас зовут?"></label>
+  <label>Юзернейм<input id="username" maxlength="32" placeholder="например, sky_walker (латиница, от 5 знаков)" autocapitalize="off" spellcheck="false"></label>
   <label>О себе<textarea id="about" maxlength="500" rows="3" placeholder="Пара слов о себе"></textarea></label>
   <h3>🗺️ Где я бывал <span id="count"></span></h3>
   <div id="chips" class="row"></div>
@@ -112,11 +119,25 @@ section{background:var(--card);border:1px solid var(--line);padding:22px;backdro
   <div class="row center"><button id="save" class="main">Сохранить профиль</button><button id="logout">Выйти</button></div>
 </section>
 </div>
+<div id="tabFriends" hidden>
+<section id="guest"><h2>Друзья</h2>Войдите в профиль, чтобы искать людей и переписываться.</section>
+<div id="social" hidden>
+  <section><h2>🔎 Найти людей</h2><input id="find" placeholder="@юзернейм, от 3 знаков"><div id="results"></div></section>
+  <section><h2>👥 Мои друзья</h2><div id="friends"></div></section>
+  <section id="chat" hidden>
+    <div id="buddy"></div>
+    <div id="log"></div>
+    <form id="sendMsg" class="row"><input id="text" maxlength="1000" placeholder="Сообщение" autocomplete="off" required><button class="main">➤</button></form>
+    <button id="share">🌦️ Отправить город, который я смотрю</button>
+  </section>
+</div>
+</div>
 <p id="msg" role="status"></p>
 <p><small>Погода: <a href="https://open-meteo.com/">Open-Meteo</a>. Фото: <a href="https://commons.wikimedia.org/">Wikimedia Commons</a></small></p>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
+<script src="social.js"></script>
 </body>
 </html>
