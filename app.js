@@ -12,27 +12,73 @@ async function getJSON(url) {
   return r.json();
 }
 
-$('search').onsubmit = async e => {
-  e.preventDefault();
-  try {
-    const d = await getJSON('https://geocoding-api.open-meteo.com/v1/search?count=5&language=ru&name=' + encodeURIComponent($('city').value));
-    $('found').replaceChildren();
-    say(d.results ? '' : 'Такое место не найдено. Проверьте название.');
-    (d.results || []).forEach(p => {
-      const b = document.createElement('button');
-      b.textContent = [p.name, p.admin1, p.country].filter(Boolean).join(', ');
-      b.onclick = () => { show(p.latitude, p.longitude, b.textContent); photo(p); };
-      $('found').append(b);
-    });
-  } catch (err) { say(err.message); }
-};
+// Город: название, английское имя, широта, долгота, регион, статья с хорошим фото
+const CITIES = [
+ ['Москва','Moscow',55.75,37.62,'Европа','Saint Basil\'s Cathedral'],['Санкт-Петербург','Saint Petersburg',59.94,30.31,'Европа','Church of the Savior on Blood'],
+ ['Париж','Paris',48.85,2.35,'Европа','Eiffel Tower'],['Лондон','London',51.51,-0.13,'Европа','Tower Bridge'],
+ ['Рим','Rome',41.9,12.5,'Европа','Colosseum'],['Токио','Tokyo',35.69,139.69,'Азия','Tokyo Tower'],
+ ['Дубай','Dubai',25.2,55.27,'Азия','Burj Khalifa'],['Стамбул','Istanbul',41.01,28.98,'Азия','Hagia Sophia'],
+ ['Нью-Йорк','New York City',40.71,-74.01,'Америка','Manhattan'],['Рио-де-Жанейро','Rio de Janeiro',-22.91,-43.17,'Америка','Christ the Redeemer (statue)'],
+ ['Сидней','Sydney',-33.87,151.21,'Другие','Sydney Opera House'],['Каир','Cairo',30.04,31.24,'Другие','Giza pyramid complex']
+];
+const NAMES = ('Торонто,Томск,Тольятти,Тбилиси,Тегеран,Тель-Авив,Тула,Тверь,Тюмень,Токио,Москва,Мадрид,Милан,Минск,Мюнхен,Мехико,Мумбаи,Берлин,Барселона,Бангкок,Брюссель,Буэнос-Айрес,Пекин,Прага,Париж,Пермь,Лондон,Лиссабон,Лос-Анджелес,Казань,Каир,Киев,Краснодар,Красноярск,Новосибирск,Нижний Новгород,Нью-Йорк,Сеул,Сидней,Стамбул,Сочи,Сингапур,Самара,Санкт-Петербург,Рим,Рига,Рио-де-Жанейро,Дубай,Дели,Дублин,Амстердам,Астана,Алматы,Афины,Вена,Варшава,Владивосток,Ванкувер,Екатеринбург,Ереван,Франкфурт-на-Майне,Гамбург,Гонконг,Женева,Иркутск,Калининград,Уфа,Челябинск,Омск,Осло,Хельсинки,Шанхай,Чикаго').split(',');
 
+const badPhoto = /flag|coat|map|seal|logo|emblem|locat|\.svg/i;
+async function wikiPhoto(title) {
+  const d = await getJSON('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&prop=pageimages&piprop=thumbnail|name&pithumbsize=1280&titles=' + encodeURIComponent(title));
+  const p = Object.values(d.query?.pages || {})[0];
+  if (!p?.thumbnail || badPhoto.test(p.pageimage)) return null;
+  return { thumburl: p.thumbnail.source, descriptionurl: 'https://commons.wikimedia.org/wiki/File:' + encodeURIComponent(p.pageimage) };
+}
+const bg = (url) => `linear-gradient(transparent 35%, rgba(0,0,0,.75)), url("${url}")`;
+
+function pick(name, lat, lon, en) { show(lat, lon, name); photo({ en }); }
+async function geocode(q, count) {
+  const d = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?count=${count}&language=ru&name=${encodeURIComponent(q)}`);
+  return d.results || [];
+}
+const label = p => [p.name, p.admin1, p.country].filter(Boolean).join(', ');
+function choose(p) { show(p.latitude, p.longitude, label(p)); photo(p); }
+async function byName(name) {
+  try {
+    const [p] = await geocode(name, 1);
+    p ? choose(p) : say('Такое место не найдено. Проверьте название.');
+  } catch (err) { say(err.message); }
+}
+function option(text, action) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.textContent = text;
+  b.onclick = () => { $('city').value = text; $('found').replaceChildren(); say(''); action(); };
+  $('found').append(b);
+}
+let timer, typed = 0;
+$('city').oninput = () => {
+  clearTimeout(timer);
+  const q = $('city').value.trim(), mine = ++typed;
+  $('found').replaceChildren();
+  if (q.length < 2) return;
+  const local = NAMES.filter(n => n.toLowerCase().startsWith(q.toLowerCase())).slice(0, 6);
+  local.forEach(n => option(n, () => byName(n)));
+  if (q.length < 3) return;
+  timer = setTimeout(async () => {
+    try {
+      const found = await geocode(q, 5);
+      if (mine === typed) found.filter(p => !local.includes(p.name)).forEach(p => option(label(p), () => choose(p)));
+    } catch {}
+  }, 300);
+};
+$('search').onsubmit = e => { e.preventDefault(); ++typed; clearTimeout(timer); $('found').replaceChildren(); say(''); byName($('city').value.trim()); };
+document.addEventListener('click', e => { if (!$('search').contains(e.target)) $('found').replaceChildren(); });
+$('random').onclick = () => byName(NAMES[Math.floor(Math.random() * NAMES.length)]);
 function tab(name) {
+  const run = () => {
   for (const t of ['Weather', 'Profile']) {
     $('tab' + t).hidden = t !== name;
     $('b' + t).setAttribute('aria-selected', t === name);
   }
   say('');
+  };
+  document.startViewTransition ? document.startViewTransition(run) : run();
 }
 $('bWeather').onclick = () => tab('Weather');
 $('bProfile').onclick = () => tab('Profile');
@@ -41,20 +87,40 @@ $('more').onclick = () => {
   $('more').textContent = $('full').hidden ? 'Подробнее' : 'Свернуть';
 };
 
-async function findPhoto(name) {
-  const q = encodeURIComponent(`${name} skyline filetype:bitmap`);
-  const d = await getJSON(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=10&gsrsearch=${q}&prop=imageinfo&iiprop=url|size&iiurlwidth=1600`);
-  return Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index)
-    .map(x => x.imageinfo[0]).find(i => i.width > i.height);
+let slide = -1;
+const slides = [];
+function nextSlide() {
+  if (!slides.length) return;
+  slide = (slide + 1) % slides.length;
+  slides.forEach((s, i) => s.classList.toggle('on', i === slide));
 }
+setInterval(nextSlide, 6000);
 
-[['Москва','Moscow',55.75,37.62],['Токио','Tokyo',35.69,139.69],['Париж','Paris',48.85,2.35],['Нью-Йорк','New York City',40.71,-74.01]]
-.forEach(([ru, en, lat, lon]) => {
-  const b = document.createElement('button');
-  b.textContent = ru;
-  b.onclick = () => { show(lat, lon, ru); photo({ en }); };
+const cards = CITIES.map(([ru, en, lat, lon, region, article]) => {
+  const b = document.createElement('button'), t = document.createElement('small'), n = document.createElement('span');
+  n.textContent = ru; b.append(t, n);
+  b.onclick = () => pick(ru, lat, lon, article);
   $('popular').append(b);
-  findPhoto(en).then(i => { if (i) b.style.backgroundImage = `linear-gradient(transparent 40%, rgba(0,0,0,.65)), url("${i.thumburl}")`; }).catch(() => {});
+  wikiPhoto(article).then(i => {
+    if (!i) return;
+    b.style.backgroundImage = bg(i.thumburl);
+    const s = document.createElement('div');
+    s.style.backgroundImage = bg(i.thumburl);
+    $('slides').append(s); slides.push(s);
+    if (slides.length === 1) nextSlide();
+  }).catch(() => {});
+  return { b, t, region };
+});
+getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${CITIES.map(c => c[2])}&longitude=${CITIES.map(c => c[3])}&current=temperature_2m`)
+  .then(d => d.forEach((x, i) => cards[i].t.textContent = Math.round(x.current.temperature_2m) + '°')).catch(() => {});
+['Все','Европа','Азия','Америка','Другие'].forEach((name, i) => {
+  const b = document.createElement('button');
+  b.textContent = name; b.setAttribute('aria-pressed', !i);
+  b.onclick = () => {
+    [...$('filters').children].forEach(x => x.setAttribute('aria-pressed', x === b));
+    cards.forEach(c => c.b.hidden = !!i && c.region !== name);
+  };
+  $('filters').append(b);
 });
 
 let wanted = 0;
@@ -64,19 +130,38 @@ async function photo(p) {
   $('credit').hidden = true;
   try {
     const en = p.en || (await getJSON('https://geocoding-api.open-meteo.com/v1/get?language=en&id=' + p.id)).name;
-    const img = await findPhoto(en);
+    const known = CITIES.find(c => c[1] === en);
+    const img = await wikiPhoto(known ? known[5] : en) || (p.country_code ? await wikiPhoto(`${en}, ${p.country}`) : null);
     if (!img || mine !== wanted) return;
-    $('photo').style.backgroundImage = `linear-gradient(transparent 30%, rgba(0,0,0,.75)), url("${img.thumburl}")`;
+    $('photo').style.backgroundImage = bg(img.thumburl);
     $('credit').href = img.descriptionurl;
     $('credit').hidden = false;
   } catch {}
 }
+
+// Частицы летят по направлению и со скоростью ветра выбранного города
+let speed = 3, angle = 0;
+const cv = $('wind'), g = cv.getContext('2d');
+const dots = Array.from({ length: 90 }, () => [Math.random(), Math.random()]);
+function blow() {
+  if (cv.width !== innerWidth || cv.height !== innerHeight) { cv.width = innerWidth; cv.height = innerHeight; }
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.strokeStyle = '#ffffff40';
+  const v = 0.6 + Math.min(speed, 25) * 0.4, dx = Math.cos(angle) * v, dy = Math.sin(angle) * v;
+  for (const d of dots) {
+    d[0] = (d[0] + dx / cv.width + 1) % 1; d[1] = (d[1] + dy / cv.height + 1) % 1;
+    g.beginPath(); g.moveTo(d[0] * cv.width, d[1] * cv.height); g.lineTo(d[0] * cv.width - dx * 8, d[1] * cv.height - dy * 8); g.stroke();
+  }
+  requestAnimationFrame(blow);
+}
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches) blow();
 
 async function show(lat, lon, title) {
   try {
     const d = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,precipitation,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max,precipitation_sum&wind_speed_unit=ms&timezone=auto`);
     const c = d.current;
     current = title;
+    speed = c.wind_speed_10m; angle = (c.wind_direction_10m + 90) * Math.PI / 180;
     $('place').textContent = title;
     $('temp').textContent = Math.round(c.temperature_2m) + '°';
     $('desc').textContent = `${sky(c.weather_code)}, ощущается как ${Math.round(c.apparent_temperature)}°`;
