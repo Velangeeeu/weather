@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
-const say = t => $('msg').textContent = t;
+let hide;
+const say = t => { $('msg').textContent = t; clearTimeout(hide); hide = setTimeout(() => $('msg').textContent = '', 4000); };
 const db = SUPABASE_KEY.startsWith('sb_') || SUPABASE_KEY.startsWith('eyJ') ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
 let user = null, avatar = 'emoji:🌍', current = '';
 
@@ -156,9 +157,55 @@ function blow() {
 }
 if (!matchMedia('(prefers-reduced-motion: reduce)').matches) blow();
 
+const icon = c => c === 0 ? '☀️' : c <= 3 ? '⛅' : c <= 48 ? '🌫️' : c <= 67 ? '🌧️' : c <= 77 ? '❄️' : c <= 82 ? '🌧️' : c <= 86 ? '🌨️' : '⛈️';
+const side = deg => dirs[Math.round(deg / 45) % 8];
+const mm = hpa => Math.round(hpa * 0.750062);
+function el(tag, cls, text) {
+  const x = document.createElement(tag);
+  x.className = cls; x.textContent = text;
+  return x;
+}
+function tiles(list) {
+  const box = el('div', 'tiles', '');
+  list.forEach(([name, value]) => {
+    const t = el('div', 'tile', name);
+    t.append(el('b', '', value));
+    box.append(t);
+  });
+  return box;
+}
+
+function showDay(d, i) {
+  const t = d.daily, h = d.hourly, date = t.time[i];
+  [...$('days').children].forEach((b, j) => b.setAttribute('aria-pressed', i === j));
+  const hours = el('div', '', '');
+  hours.id = 'hours';
+  h.time.forEach((time, k) => {
+    if (!time.startsWith(date) || k % 2) return;
+    const x = el('div', 'tile hour', time.slice(11));
+    x.append(el('b', '', icon(h.weather_code[k])), el('b', '', Math.round(h.temperature_2m[k]) + '°'), el('small', '', Math.round(h.wind_speed_10m[k]) + ' м/с'));
+    hours.append(x);
+  });
+  const panel = el('div', '', '');
+  panel.append(
+    el('h2', '', new Date(date + 'T12:00').toLocaleDateString('ru', { weekday: 'long', day: 'numeric', month: 'long' })),
+    el('div', '', `${sky(t.weather_code[i])}, от ${Math.round(t.temperature_2m_min[i])}° до ${Math.round(t.temperature_2m_max[i])}°`),
+    hours,
+    tiles([
+      ['💨 Ветер до', `${t.wind_speed_10m_max[i]} м/с ${side(t.wind_direction_10m_dominant[i])}`],
+      ['🌬️ Порывы до', `${t.wind_gusts_10m_max[i]} м/с`],
+      ['☔ Вероятность осадков', `${t.precipitation_probability_max[i] ?? '—'}%`],
+      ['💧 Осадки', `${t.precipitation_sum[i]} мм`],
+      ['🌅 Восход', t.sunrise[i].slice(11)],
+      ['🌇 Закат', t.sunset[i].slice(11)],
+      ['🕶️ УФ-индекс', String(t.uv_index_max[i] ?? '—')]
+    ]));
+  $('day').replaceChildren(panel);
+}
+
 async function show(lat, lon, title) {
   try {
-    const d = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,precipitation,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max,precipitation_sum&wind_speed_unit=ms&timezone=auto`);
+    const d = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,surface_pressure,precipitation,weather_code&hourly=temperature_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,precipitation_sum,precipitation_probability_max,sunrise,sunset,uv_index_max&wind_speed_unit=ms&timezone=auto`);
     const c = d.current;
     current = title;
     speed = c.wind_speed_10m; angle = (c.wind_direction_10m + 90) * Math.PI / 180;
@@ -166,21 +213,54 @@ async function show(lat, lon, title) {
     $('temp').textContent = Math.round(c.temperature_2m) + '°';
     $('desc').textContent = `${sky(c.weather_code)}, ощущается как ${Math.round(c.apparent_temperature)}°`;
     $('arrow').style.transform = `rotate(${c.wind_direction_10m + 180}deg)`;
-    $('details').innerText = `Ветер ${c.wind_speed_10m} м/с (${dirs[Math.round(c.wind_direction_10m / 45) % 8]})\nПорывы ${c.wind_gusts_10m} м/с\nВлажность ${c.relative_humidity_2m}%\nДавление ${Math.round(c.surface_pressure * 0.750062)} мм рт. ст.\nОсадки ${c.precipitation} мм`;
-    const t = d.daily;
+    $('details').className = 'tiles';
+    $('details').replaceChildren(...tiles([
+      ['💨 Ветер сейчас', `${c.wind_speed_10m} м/с ${side(c.wind_direction_10m)}`],
+      ['🌬️ Порывы', `${c.wind_gusts_10m} м/с`],
+      ['💧 Влажность', `${c.relative_humidity_2m}%`],
+      ['🧭 Давление', `${mm(c.surface_pressure)} мм`],
+      ['☔ Осадки', `${c.precipitation} мм`]
+    ]).children);
     $('days').replaceChildren();
-    t.time.forEach((day, i) => {
-      const row = $('days').insertRow();
-      [new Date(day + 'T12:00').toLocaleDateString('ru', {weekday:'short', day:'numeric', month:'short'}),
-       sky(t.weather_code[i]),
-       `${Math.round(t.temperature_2m_min[i])}…${Math.round(t.temperature_2m_max[i])}°`,
-       `${t.wind_speed_10m_max[i]} м/с`,
-       `${t.precipitation_sum[i]} мм`].forEach(v => row.insertCell().textContent = v);
+    d.daily.time.forEach((day, i) => {
+      const x = el('button', '', new Date(day + 'T12:00').toLocaleDateString('ru', { weekday: 'short', day: 'numeric' }));
+      x.append(el('span', '', icon(d.daily.weather_code[i])), el('b', '', Math.round(d.daily.temperature_2m_max[i]) + '°'));
+      x.onclick = () => showDay(d, i);
+      $('days').append(x);
     });
+    showDay(d, 0);
+    markVisited();
     $('weather').hidden = false;
     $('weather').scrollIntoView({ behavior: 'smooth' });
   } catch (err) { say(err.message); }
 }
+
+const placeList = () => $('places').value.split('\n').map(s => s.trim()).filter(Boolean);
+function markVisited() {
+  $('visited').textContent = user && placeList().includes(current) ? '✓ Вы здесь бывали' : 'Я здесь бывал';
+}
+function renderPlaces() {
+  const list = placeList();
+  $('count').textContent = list.length || '';
+  $('chips').replaceChildren(...list.map(name => {
+    const x = el('button', '', `📍 ${name} ✕`);
+    x.title = 'Убрать из списка';
+    x.onclick = () => setPlaces(placeList().filter(n => n !== name));
+    return x;
+  }));
+  markVisited();
+}
+function setPlaces(list) {
+  if ($('save').disabled) return say('Профиль не загрузился, обновите страницу.');
+  $('places').value = list.join('\n');
+  renderPlaces();
+  return save();
+}
+function addPlace(name) {
+  if (name && !placeList().includes(name)) return setPlaces([...placeList(), name]);
+}
+$('addPlace').onclick = () => { addPlace($('newPlace').value.trim()); $('newPlace').value = ''; };
+$('newPlace').onkeydown = e => { if (e.key === 'Enter') $('addPlace').click(); };
 
 function drawAvatar() {
   if (avatar.startsWith('emoji:')) $('ava').textContent = avatar.slice(6);
@@ -226,18 +306,15 @@ $('file').onchange = async e => {
 async function save() {
   const places = $('places').value.split('\n').map(s => s.trim()).filter(Boolean);
   const { error } = await db.from('profiles').upsert({ id: user.id, name: $('name').value, about: $('about').value, avatar, places });
-  say(error ? 'Не удалось сохранить: ' + error.message : 'Профиль сохранён.');
+  say(error ? 'Не удалось сохранить: ' + error.message : 'Сохранено в вашем профиле ✓');
 }
 $('save').onclick = save;
 $('logout').onclick = () => db.auth.signOut();
-$('visited').onclick = () => {
+$('visited').onclick = async () => {
   if (!user) { tab('Profile'); return say('Войдите в профиль, чтобы отмечать места.'); }
-  const list = $('places').value.split('\n').filter(Boolean);
-  if (!list.includes(current)) list.push(current);
-  $('places').value = list.join('\n');
-  save();
+  if (placeList().includes(current)) return say('Это место уже есть в профиле, в разделе «Где я бывал».');
+  await addPlace(current);
 };
-
 async function load() {
   const { data, error } = await db.from('profiles').select().eq('id', user.id).maybeSingle();
   if (error) { $('save').disabled = true; return say('Профиль не загрузился: ' + error.message); }
@@ -249,6 +326,7 @@ async function load() {
   const own = saved.startsWith(SUPABASE_URL + '/storage/v1/object/public/avatars/' + user.id + '/');
   avatar = own || saved.startsWith('emoji:') ? saved : 'emoji:🌍';
   drawAvatar();
+  renderPlaces();
 }
 db?.auth.onAuthStateChange((event, session) => {
   const next = session?.user || null;
@@ -256,5 +334,6 @@ db?.auth.onAuthStateChange((event, session) => {
   user = next;
   $('login').hidden = !!user;
   $('profile').hidden = !user;
+  if (!user) { $('places').value = ''; renderPlaces(); }
   if (user && changed) setTimeout(load);
 });

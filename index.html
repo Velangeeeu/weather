@@ -49,6 +49,23 @@ section{background:var(--card);border:1px solid var(--line);padding:22px;backdro
 @keyframes in{from{opacity:0;transform:translateY(30px)}}
 [hidden]{display:none!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#days{display:flex;gap:8px;overflow-x:auto;padding:16px 0 8px}
+#days button{flex:1 0 92px;display:flex;flex-direction:column;align-items:center}#days span{font-size:30px}
+#day,#hours{animation:in .4s ease both}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:10px;flex:1}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}.tile b{display:block;font-size:22px}
+#hours{display:flex;gap:8px;overflow-x:auto;padding:12px 0}.hour{flex:0 0 76px;text-align:center}
+#profile,#login{max-width:560px;margin-inline:auto}
+#profile{overflow:hidden;text-align:center}#profile label{display:block;text-align:left;margin-top:12px}
+#cover{height:130px;margin:-22px -22px 0;background:linear-gradient(120deg,#ffb547,#d9628f,#4a6fd6)}
+#ava{margin:-60px auto 8px;width:120px;height:120px;border:5px solid #1d2950;background:#2b3a68;position:relative;font-size:64px}
+.center{justify-content:center}#presets button{border-radius:50%;width:52px;height:52px;padding:0;font-size:24px}
+#upload{cursor:pointer;border:2px dashed var(--line);border-radius:16px;padding:14px;text-align:center!important}
+#upload input{position:absolute;opacity:0;width:1px}#upload:focus-within{outline:3px solid var(--acc)}
+#chips button{border-radius:30px;padding:6px 14px}#newPlace{flex:1;width:auto}
+#profile h3{text-align:left}#profile>.row:last-child{margin-top:20px}
+#msg{position:fixed;left:50%;bottom:20px;translate:-50% 0;z-index:9;background:#fff;color:#14203f;padding:12px 20px;border-radius:14px;font-weight:600;width:max-content;max-width:90vw;margin:0}
+#msg:empty{display:none}
 </style>
 </head>
 <body>
@@ -59,7 +76,7 @@ section{background:var(--card);border:1px solid var(--line);padding:22px;backdro
 <header id="hero"><div id="slides"></div>
   <h1>Роза ветров</h1><div>Погода и ветер в любой точке мира</div>
   <form id="search" class="row" autocomplete="off">
-    <input id="city" placeholder="Начните вводить город, например «То»" required>
+    <input id="city" placeholder="Введите название города" required>
     <button class="main">Показать</button><button type="button" id="random">🎲 Удивите меня</button>
     <div id="found"></div>
   </form>
@@ -68,7 +85,7 @@ section{background:var(--card);border:1px solid var(--line);padding:22px;backdro
   <div id="photo"><h2 id="place"></h2><div class="temp" id="temp"></div><div id="desc"></div></div>
   <a id="credit" target="_blank" rel="noopener" hidden>Фото: Wikimedia Commons, автор и лицензия</a>
   <div class="row" style="margin-top:8px"><button id="more" class="main">Подробнее</button><button id="visited">Я здесь бывал</button></div>
-  <div id="full" hidden><div class="now"><div class="compass">С<div id="arrow">↑</div></div><div id="details"></div></div><table id="days"></table></div>
+  <div id="full" hidden><div class="now"><div class="compass">С<div id="arrow">↑</div></div><div id="details"></div></div><div id="days"></div><div id="day"></div></div>
 </section>
 <div id="filters" class="row"></div>
 <div id="popular"></div>
@@ -81,13 +98,18 @@ section{background:var(--card);border:1px solid var(--line);padding:22px;backdro
 </section>
 
 <section id="profile" hidden>
+  <div id="cover"></div>
+  <div id="ava"></div>
   <h2>Мой профиль</h2>
-  <div class="row"><div id="ava"></div><div id="presets" class="row"></div></div>
-  <label>Своя картинка (JPG или PNG, до 5 МБ)<input id="file" type="file" accept="image/png,image/jpeg"></label>
-  <label>Имя<input id="name" maxlength="50"></label>
-  <label>О себе<textarea id="about" maxlength="500" rows="3"></textarea></label>
-  <label>Где я бывал (по одному месту в строке)<textarea id="places" rows="4"></textarea></label>
-  <div class="row"><button id="save" class="main">Сохранить профиль</button><button id="logout">Выйти</button></div>
+  <div id="presets" class="row center"></div>
+  <label id="upload">📷 Загрузить своё фото (JPG или PNG, до 5 МБ)<input id="file" type="file" accept="image/png,image/jpeg"></label>
+  <label>Имя<input id="name" maxlength="50" placeholder="Как вас зовут?"></label>
+  <label>О себе<textarea id="about" maxlength="500" rows="3" placeholder="Пара слов о себе"></textarea></label>
+  <h3>🗺️ Где я бывал <span id="count"></span></h3>
+  <div id="chips" class="row"></div>
+  <div class="row"><input id="newPlace" placeholder="Добавить место" maxlength="80"><button id="addPlace">Добавить</button></div>
+  <textarea id="places" hidden></textarea>
+  <div class="row center"><button id="save" class="main">Сохранить профиль</button><button id="logout">Выйти</button></div>
 </section>
 </div>
 <p id="msg" role="status"></p>
